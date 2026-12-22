@@ -194,9 +194,15 @@
         unlockComponent(editor.getWrapper());
 
         // Atribut body: dari target.html (jika ada) lalu dari project.json (hasil simpan terakhir)
+        // Kelas "pre" dibuang: itu hanya penanda awal situs asli (mematikan transisi saat loading)
         const htmlBodyAttrs = {};
         Array.from(parsed.body.attributes).forEach((a) => { htmlBodyAttrs[a.name] = a.value; });
-        editor.getWrapper().addAttributes({ ...htmlBodyAttrs, ...(data.bodyAttrs || {}) });
+        const bodyAttrs = { ...htmlBodyAttrs, ...(data.bodyAttrs || {}) };
+        if (bodyAttrs.class) {
+          bodyAttrs.class = bodyAttrs.class.split(/\s+/).filter((c) => c && c !== 'pre').join(' ');
+          if (!bodyAttrs.class) delete bodyAttrs.class;
+        }
+        editor.getWrapper().addAttributes(bodyAttrs);
 
         // Mulai autosave setelah project selesai dimuat
         window.protoAutosave(editor, choice.name);

@@ -89,7 +89,7 @@ module.exports = (opts = {}) => {
   const config = opts.config || {};
   config.devServer = {
     ...(config.devServer || {}),
-    static: [{ directory: ROOT, watch: true }],
+    static: [{ directory: ROOT, watch: false }],
     setupMiddlewares: (middlewares, devServer) => {
       const app = devServer.app;
 
@@ -136,8 +136,19 @@ module.exports = (opts = {}) => {
           const dir = projectPath(name, '');
           if (!name || !dir || !fs.existsSync(dir)) return sendJson(res, 404, { error: 'Project tidak ditemukan.' });
 
+          // Pengaman: jangan pernah menimpa file yang berisi dengan konten kosong
+          const oldHtml = readIfExists(projectPath(name, TARGET));
+          if (!String(body.html || '').trim() && oldHtml.trim()) {
+            return sendJson(res, 409, { error: 'Penyimpanan ditolak: konten kosong tidak boleh menimpa file yang sudah berisi.' });
+          }
+
+          const cssFile = projectPath(name, path.join('assets', 'style.css'));
+          if (!String(body.css || '').trim() && readIfExists(cssFile).trim()) {
+            return sendJson(res, 409, { error: 'Penyimpanan ditolak: CSS kosong tidak boleh menimpa CSS yang sudah ada.' });
+          }
+
           writeAtomic(projectPath(name, TARGET), String(body.html || ''));
-          writeAtomic(projectPath(name, path.join('assets', 'style.css')), String(body.css || ''));
+          writeAtomic(cssFile, String(body.css || ''));
 
           const metaFile = projectPath(name, 'project.json');
           let meta = {};

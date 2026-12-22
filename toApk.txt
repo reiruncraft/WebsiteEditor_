@@ -1,0 +1,5 @@
+Nanti jika Anda sudah selesai mengedit kode web dan ingin memperbarui APK-nya:
+
+Jalankan npm run build
+Salin index.html dan dist/ ke folder www/
+Jalankan npx cap sync lalu push ke GitHub (atau buka di Android Studio).
