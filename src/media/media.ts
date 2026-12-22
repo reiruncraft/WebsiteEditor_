@@ -85,4 +85,47 @@ export const setupMedia = (editor: Editor) => {
   editor.on('component:dblclick', (cmp: any) => {
     if (cmp.getAttributes && cmp.getAttributes()[MARK]) handlePlaceholder(cmp);
   });
+
+  // Aset media yang dirujuk oleh elemen (img/video) di project, dalam bentuk teks encoded persis seperti di HTML
+  const refsIn = (html: string): string[] => {
+    const out: string[] = [];
+    const re = /\/project-files\/[^/"'\s)]+\/assets\/[^"'\s)]+/g;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(html))) out.push(m[0]);
+    return out;
+  };
+
+  // Elemen dihapus: pindahkan file yang tidak dirujuk lagi ke _trash
+  editor.on('component:remove', (cmp: any) => {
+    const removedRefs = refsIn(String(cmp.toHTML()));
+    if (!removedRefs.length) return;
+    const remaining = String(editor.getHtml());
+    removedRefs.forEach((ref) => {
+      if (remaining.includes(ref)) return; // masih dipakai elemen lain
+      const seg = ref.split('/assets/');
+      const name = decodeURIComponent(seg[0].replace('/project-files/', ''));
+      const file = decodeURIComponent(seg[1]);
+      fetch('/api/project/asset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, file, action: 'trash' }),
+      }).catch(() => {});
+    });
+  });
+
+  // Elemen ditambahkan kembali (Undo / duplikat): pulihkan file dari _trash bila ada
+  editor.on('component:add', (cmp: any) => {
+    const refs = refsIn(String(cmp.toHTML ? cmp.toHTML() : ''));
+    refs.forEach((ref) => {
+      const seg = ref.split('/assets/');
+      const name = decodeURIComponent(seg[0].replace('/project-files/', ''));
+      const file = decodeURIComponent(seg[1]);
+      fetch('/api/project/asset', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, file, action: 'restore' }),
+      }).catch(() => {});
+    });
+  });
 };
+

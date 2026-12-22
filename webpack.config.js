@@ -194,6 +194,40 @@ module.exports = (opts = {}) => {
         out.on('error', (e) => sendJson(res, 500, { error: String(e.message || e) }));
       });
 
+      // Hapus / pulihkan aset media: "trash" memindahkan ke folder _trash (bukan hapus permanen),
+      // "restore" mengembalikan dari _trash. Dipakai saat elemen media dihapus / dikembalikan (Undo).
+      app.post('/api/project/asset', async (req, res) => {
+        try {
+          const body = await readBody(req);
+          const name = safeName(body.name);
+          const dir = projectPath(name, '');
+          if (!name || !dir || !fs.existsSync(dir)) return sendJson(res, 404, { error: 'Project tidak ditemukan.' });
+
+          const file = safeName(body.file);
+          if (!file) return sendJson(res, 400, { error: 'Nama file kosong.' });
+          const assetFile = projectPath(name, path.join('assets', file));
+          const trashDir = projectPath(name, '_trash');
+          const trashFile = projectPath(name, path.join('_trash', file));
+          if (!assetFile || !trashFile) return sendJson(res, 400, { error: 'Path tidak valid.' });
+
+          if (body.action === 'trash') {
+            if (!fs.existsSync(assetFile)) return sendJson(res, 200, { moved: false });
+            fs.mkdirSync(trashDir, { recursive: true });
+            fs.renameSync(assetFile, trashFile);
+            return sendJson(res, 200, { moved: true });
+          }
+          if (body.action === 'restore') {
+            if (fs.existsSync(assetFile) || !fs.existsSync(trashFile)) return sendJson(res, 200, { moved: false });
+            fs.mkdirSync(path.dirname(assetFile), { recursive: true });
+            fs.renameSync(trashFile, assetFile);
+            return sendJson(res, 200, { moved: true });
+          }
+          return sendJson(res, 400, { error: 'Aksi tidak dikenal.' });
+        } catch (e) {
+          sendJson(res, 500, { error: String(e && e.message ? e.message : e) });
+        }
+      });
+
       // Aset project: /project-files/<nama>/<path>
 
       app.get('/project-files/*', (req, res, next) => {
