@@ -12,6 +12,9 @@ const ROOT = path.resolve(__dirname);
 const PROJECTS_DIR = path.join(ROOT, 'My Project');
 const TARGET = 'target.html';
 
+// Format media yang boleh diunggah ke project
+const ALLOWED_MEDIA = ['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.mp4', '.webm', '.mov'];
+
 const EMPTY_HTML = '<main class="track" id="track"><section class="slide s0 active"></section></main>';
 const EMPTY_CSS = [
   'body{margin:0;font-family:Helvetica,Arial,sans-serif}',
@@ -161,7 +164,38 @@ module.exports = (opts = {}) => {
         }
       });
 
+      // Upload media ke folder assets project (body mentah: file langsung, bukan base64)
+      app.post('/api/project/upload', (req, res) => {
+        const url = new URL(req.url, 'http://localhost');
+        const name = safeName(url.searchParams.get('name'));
+        const dir = projectPath(name, '');
+        if (!name || !dir || !fs.existsSync(dir)) return sendJson(res, 404, { error: 'Project tidak ditemukan.' });
+
+        const original = safeName(url.searchParams.get('file')) || 'media';
+        const ext = path.extname(original).toLowerCase();
+        if (!ALLOWED_MEDIA.includes(ext)) {
+          req.resume();
+          return sendJson(res, 400, { error: 'Format tidak didukung: ' + (ext || '(tanpa ekstensi)') });
+        }
+
+        const assetsDir = projectPath(name, 'assets');
+        fs.mkdirSync(assetsDir, { recursive: true });
+        const base = path.basename(original, ext);
+        let finalName = base + ext;
+        let n = 1;
+        while (fs.existsSync(path.join(assetsDir, finalName))) {
+          n += 1;
+          finalName = base + '-' + n + ext;
+        }
+
+        const out = fs.createWriteStream(path.join(assetsDir, finalName));
+        req.pipe(out);
+        out.on('finish', () => sendJson(res, 200, { file: finalName, path: 'assets/' + finalName }));
+        out.on('error', (e) => sendJson(res, 500, { error: String(e.message || e) }));
+      });
+
       // Aset project: /project-files/<nama>/<path>
+
       app.get('/project-files/*', (req, res, next) => {
         const parts = decodeURIComponent(new URL(req.url, 'http://localhost').pathname)
           .replace(/^\/project-files\//, '').split('/');

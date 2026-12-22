@@ -6,6 +6,7 @@ import panels from './panels';
 import setupPreview from './runtime/preview';
 import { showWelcome } from './welcome/welcome';
 import { setupAutosave } from './project/autosave';
+import { setupMedia } from './media/media';
 
 export type PluginOptions = {
   /**
@@ -138,6 +139,9 @@ const plugin: Plugin<PluginOptions> = (editor, opts: Partial<PluginOptions> = {}
 
   // Runtime alur prototype untuk mode Preview
   setupPreview(editor);
+
+  // Blok media (upload gambar / video ke folder project)
+  setupMedia(editor);
 }
 
 export default plugin;
