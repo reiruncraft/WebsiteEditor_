@@ -6,6 +6,3 @@ node_modules/
 *.log
 _index.html
 dist/
-node_modules/
-dist/
-www/
