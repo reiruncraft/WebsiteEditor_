@@ -7,6 +7,7 @@ import setupPreview from './runtime/preview';
 import { showWelcome } from './welcome/welcome';
 import { setupAutosave } from './project/autosave';
 import { setupMedia } from './media/media';
+import { setupLayoutTheme } from './ui/theme';
 
 export type PluginOptions = {
   /**
@@ -142,6 +143,9 @@ const plugin: Plugin<PluginOptions> = (editor, opts: Partial<PluginOptions> = {}
 
   // Blok media (upload gambar / video ke folder project)
   setupMedia(editor);
+
+  // Tampilan editor: panel kiri bisa ditarik, diciutkan, dan responsif
+  editor.on('load', () => setupLayoutTheme(editor));
 }
 
 export default plugin;

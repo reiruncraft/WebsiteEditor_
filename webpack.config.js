@@ -332,6 +332,23 @@ module.exports = (opts = {}) => {
         }
       });
 
+      // Export: tulis satu file HTML final ke My Project/<nama>/export/index.html
+      app.post('/api/project/export', async (req, res) => {
+        try {
+          const body = await readBody(req);
+          const name = safeName(body.name);
+          const dir = projectPath(name, '');
+          if (!name || !dir || !fs.existsSync(dir)) return sendJson(res, 404, { error: 'Project tidak ditemukan.' });
+          const html = String(body.html || '');
+          if (!html.trim()) return sendJson(res, 400, { error: 'Hasil export kosong.' });
+          const file = projectPath(name, path.join('export', 'index.html'));
+          writeAtomic(file, html);
+          sendJson(res, 200, { path: path.join('My Project', name, 'export', 'index.html') });
+        } catch (e) {
+          sendJson(res, 500, { error: String(e && e.message ? e.message : e) });
+        }
+      });
+
       // Upload media ke folder assets project (body mentah: file langsung, bukan base64)
       app.post('/api/project/upload', (req, res) => {
         const url = new URL(req.url, 'http://localhost');

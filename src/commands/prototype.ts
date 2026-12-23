@@ -1,5 +1,6 @@
 import type { Editor } from 'grapesjs';
 import { cmdPrototype } from './../consts';
+import { exportProject } from '../export/export';
 
 /**
  * Tab "Prototype".
@@ -36,6 +37,7 @@ export default (editor: Editor) => {
   let draftCmp: any = null;
   let draft: Record<string, string> = {};
   let notice = '';
+  let exportNotice = '';
 
   const getTrack = (): any => editor.getWrapper().find('.track')[0];
 
@@ -82,14 +84,44 @@ export default (editor: Editor) => {
     const srcName = src.getAttributes()['data-proto-frame-name'] || 'Frame';
     clone.addAttributes({
       'data-proto-frame': 'true',
-      'data-proto-page': String(frames.length),
+      'data-proto-page': nextPage(frames),
+      'data-proto-source': String(src.getAttributes()['data-proto-page'] ?? idx),
       'data-proto-frame-name': `${srcName} copy`,
       id: `proto-frame-${Date.now()}`,
     });
 
-    track.components().add(clone, { at: idx + 1 });
+    // Sisipkan tepat setelah frame asal (posisi dihitung dari parent-nya)
+    const parent = src.parent();
+    parent.components().add(clone, { at: src.index() + 1 });
     updateTrackLayout();
     editor.select(clone);
+  };
+
+  // Nomor halaman unik untuk frame baru (tidak bentrok walau ada frame yang sudah dihapus)
+  const nextPage = (frames: any[]): string =>
+    String(Math.max(-1, ...frames.map((f) => Number(f.getAttributes()['data-proto-page'] ?? -1))) + 1);
+
+  // Hapus frame: bersihkan interaksi yang menunjuk frame itu, lalu layout dihitung ulang
+  const deleteFrame = (src: any) => {
+    const frames = getFrames();
+    const idx = frames.indexOf(src);
+    if (idx < 0 || frames.length <= 1) return;
+    const id = src.getAttributes().id || '';
+    const name = src.getAttributes()['data-proto-frame-name'] || 'frame';
+    if (!window.confirm('Hapus "' + name + '"? Isi frame ikut terhapus (bisa di-Undo).')) return;
+
+    if (id) {
+      editor.getWrapper().find('[data-proto-target]').forEach((c: any) => {
+        if (c.getAttributes()['data-proto-target'] === id) c.removeAttributes(['data-proto-target']);
+      });
+    }
+    src.remove();
+    updateTrackLayout();
+    const remaining = getFrames();
+    const next = remaining[Math.min(idx, remaining.length - 1)];
+    if (next) editor.select(next);
+    setView(editor, Math.min(idx, remaining.length - 1));
+    render();
   };
 
   const makeEl = (tag: string, cls: string, text?: string): any => {
@@ -423,7 +455,7 @@ export default (editor: Editor) => {
       const item = makeEl('button', 'gjs-prototype-item' + (f === sel ? ' on' : ''));
       item.type = 'button';
       item.appendChild(makeEl('span', 'gjs-prototype-item-name', attrs['data-proto-frame-name'] || `Frame ${i + 1}`));
-      item.appendChild(makeEl('span', 'gjs-prototype-item-page', `page ${i}`));
+      item.appendChild(makeEl('span', 'gjs-prototype-item-page', 'page ' + (f.getAttributes()['data-proto-page'] ?? i)));
       item.addEventListener('click', () => editor.select(f));
       list.appendChild(item);
     });
@@ -435,6 +467,31 @@ export default (editor: Editor) => {
     dup.title = selIsFrame ? 'Duplikat frame yang dipilih' : 'Pilih satu frame dulu';
     dup.addEventListener('click', () => { if (selIsFrame) duplicateFrame(sel); });
     el.appendChild(dup);
+
+    const del = makeEl('button', 'gjs-prototype-btn gjs-prototype-danger', 'Hapus Frame');
+    del.type = 'button';
+    del.disabled = !selIsFrame || frames.length <= 1;
+    del.title = frames.length <= 1 ? 'Frame terakhir tidak bisa dihapus' : (selIsFrame ? 'Hapus frame yang dipilih' : 'Pilih satu frame dulu');
+    del.addEventListener('click', () => { if (selIsFrame) deleteFrame(sel); });
+    el.appendChild(del);
+
+    const exp = makeEl('button', 'gjs-prototype-btn gjs-prototype-secondary', 'Export HTML');
+    exp.type = 'button';
+    exp.title = 'Simpan satu file HTML final ke My Project/<nama>/export/index.html';
+    exp.addEventListener('click', async () => {
+      exp.disabled = true;
+      exportNotice = 'Mengekspor...';
+      render();
+      try {
+        const p = await exportProject(editor);
+        exportNotice = 'Tersimpan: ' + p;
+      } catch (e: any) {
+        exportNotice = 'Gagal export: ' + (e && e.message ? e.message : e);
+      }
+      render();
+    });
+    el.appendChild(exp);
+    if (exportNotice) el.appendChild(makeEl('p', 'gjs-prototype-hint', exportNotice));
 
     if (selIsElement) {
       renderInteraction(el, sel, frames);
