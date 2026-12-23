@@ -346,6 +346,23 @@ export default (editor: Editor) => {
   // Tampilan kanvas: hanya satu frame yang tampil. Pindah frame = pindah posisi "active"
   // (data-page di body kanvas, kelas active pada slide, dan posisi track).
   // Hanya di editor: CSS dan kelas di kanvas bersifat sementara, tidak masuk ke model atau ekspor.
+  // Tile galeri editor: 5 panel x 9 slot, sama dengan yang dibuat app.js (tampilan saja)
+  const PLAY_SVG = '<svg viewBox="0 0 24 24"><path d="M9 7.5v9l7.5-4.5z"/></svg>';
+  const buildGridPreview = (cdoc: Document, grid: HTMLElement) => {
+    ['all', 'anim', 'stream', 'music', 'web'].forEach((c) => {
+      const p = cdoc.createElement('div');
+      p.className = 'panel' + (c === 'all' ? ' on' : '');
+      p.setAttribute('data-panel', c);
+      for (let k = 0; k < 9; k++) {
+        const s = cdoc.createElement('div');
+        s.className = 'slot';
+        s.innerHTML = '<div class="gif"></div><span class="shade"></span><span class="logo">' + PLAY_SVG + '</span>';
+        p.appendChild(s);
+      }
+      grid.appendChild(p);
+    });
+  };
+
   const VIEW_ID = 'pv-editor-view';
   let viewIdx = 0;
   const setView = (ed: any, idx: number) => {
@@ -368,6 +385,11 @@ export default (editor: Editor) => {
     const page = frames[i].getAttributes()['data-proto-page'] || String(i);
     cdoc.body.setAttribute('data-page', String(page));
     cdoc.querySelectorAll('.track > .slide').forEach((s: any, k: number) => s.classList.toggle('active', k === i));
+    // Navigasi atas ikut pindah, sama seperti di Preview
+    cdoc.querySelectorAll('.navi').forEach((b: any) => b.classList.toggle('on', b.getAttribute('data-go') === String(page)));
+    // Galeri: tile dibuat seperti app.js (hanya di kanvas editor, tidak masuk ke model)
+    const grid = cdoc.getElementById('grid');
+    if (grid && !grid.querySelector('.panel')) buildGridPreview(cdoc, grid);
   };
 
   // Indeks frame yang memuat komponen (atau -1 jika bukan bagian frame)
