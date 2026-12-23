@@ -71,9 +71,9 @@ export const showWelcome = (): Promise<WelcomeChoice> =>
       const cards = el('div', 'pw-cards');
 
       const openFolder = el('button', 'pw-card');
-      openFolder.disabled = true;
       openFolder.appendChild(el('span', 'pw-card-title', 'Open Folder'));
-      openFolder.appendChild(el('span', 'pw-card-desc', 'Pilih folder website (HTML, CSS, JS, dan assets). Tersedia di tahap berikutnya.'));
+      openFolder.appendChild(el('span', 'pw-card-desc', 'Pilih folder website. HTML, CSS, JS, dan assets dideteksi otomatis.'));
+      openFolder.addEventListener('click', showOpenFolder);
 
       const openProject = el('button', 'pw-card');
       openProject.appendChild(el('span', 'pw-card-title', 'Open My Project'));
@@ -89,6 +89,72 @@ export const showWelcome = (): Promise<WelcomeChoice> =>
       cards.appendChild(openProject);
       cards.appendChild(createProject);
       panel.appendChild(cards);
+    };
+
+    // Open Folder: pilih folder, tampilkan hasil deteksi, lalu buat project
+    const showOpenFolder = async () => {
+      panel.innerHTML = '';
+      panel.appendChild(el('h2', 'pw-title', 'Open Folder'));
+      panel.appendChild(el('p', 'pw-sub', 'Pilih folder website. Sistem akan mendeteksi HTML, CSS, JS, dan assets secara otomatis.'));
+      const info = el('p', 'pw-muted', 'Membuka pemilih folder...');
+      panel.appendChild(info);
+      const err = el('p', 'pw-error', '');
+      panel.appendChild(err);
+      const row = el('div', 'pw-row');
+      back(row);
+      panel.appendChild(row);
+
+      try {
+        const r = await api('/api/open-folder/pick', {});
+        if (r.cancelled) { showHome(); return; }
+        showSummary(r.path, r.summary);
+      } catch (e: any) {
+        info.textContent = '';
+        err.textContent = e.message;
+      }
+    };
+
+    const showSummary = (folder: string, s: any) => {
+      panel.innerHTML = '';
+      panel.appendChild(el('h2', 'pw-title', 'Hasil Deteksi'));
+      panel.appendChild(el('p', 'pw-sub', folder));
+
+      const list = el('div', 'pw-list');
+      const line = (label: string, value: string) => list.appendChild(el('p', 'pw-muted', label + ': ' + value));
+      line('HTML', s.htmlRel);
+      line('CSS', s.css.length ? s.css.join(', ') + ' (digabung jadi assets/style.css)' : 'tidak ada (dibuat kosong)');
+      line('JS', s.js.length ? s.js.join(', ') : 'tidak ada');
+      line('Assets', s.assets.length ? s.assets.length + ' file' : 'tidak ada');
+      if (s.inlineStyles) line('Inline style', s.inlineStyles + ' blok (dipindah ke style.css)');
+      if (s.missing.length) line('Tidak ditemukan', s.missing.join(', '));
+      panel.appendChild(list);
+
+      const input: any = el('input', 'pw-input');
+      input.type = 'text';
+      input.value = s.suggestedName;
+      input.placeholder = 'Nama project';
+      panel.appendChild(input);
+
+      const err = el('p', 'pw-error', '');
+      panel.appendChild(err);
+
+      const row = el('div', 'pw-row');
+      back(row);
+      const create = el('button', 'pw-btn', 'Buat Project');
+      create.type = 'button';
+      create.addEventListener('click', async () => {
+        err.textContent = '';
+        create.disabled = true;
+        try {
+          const r = await api('/api/open-folder/import', { path: folder, name: input.value });
+          finish({ name: r.project });
+        } catch (e: any) {
+          err.textContent = e.message;
+          create.disabled = false;
+        }
+      });
+      row.appendChild(create);
+      panel.appendChild(row);
     };
 
     const back = (row: any) => {

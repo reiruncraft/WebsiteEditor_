@@ -59,7 +59,7 @@ const save = async (editor: any, name: string, keepalive = false) => {
     const res = await fetch('/api/project/save', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, html, css, bodyAttrs: bodyAttrsOf(editor) }),
+      body: JSON.stringify({ name, html, editorCss: css, bodyAttrs: bodyAttrsOf(editor) }),
       keepalive,
     });
     const data = await res.json().catch(() => ({}));

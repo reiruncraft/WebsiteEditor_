@@ -1,50 +1,25 @@
 import type { Editor } from 'grapesjs';
 import { RUNTIME_JS } from './engine';
 
-const CHANNEL = 'gjs-proto-preview';
-
 const SITE_FONTS =
   '<link rel="preconnect" href="https://fonts.googleapis.com">' +
   '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>' +
   '<link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600&family=Inter:wght@300;400;500&display=swap" rel="stylesheet">';
 
-// Dijalankan di tab Preview: menerima kiriman HTML/CSS baru dari editor lalu memperbarui halaman
-const UPDATER_JS = `
-(function () {
-  function frameIndex() {
-    var frames = Array.prototype.slice.call(document.querySelectorAll('[data-proto-frame="true"]'));
-    if (!frames.length) frames = Array.prototype.slice.call(document.querySelectorAll('.track > .slide'));
-    var idx = 0;
-    frames.forEach(function (f, i) { if (f.classList.contains('active')) idx = i; });
-    return idx;
-  }
+// app.js milik project: menjalankan perilaku situs asli (galeri, filter, footer, scroll, tombol animasi)
+const appJsUrl = (): string => {
+  const name = (window as any).protoProject?.name || '';
+  return '/project-files/' + encodeURIComponent(name) + '/assets/app.js';
+};
 
-  function apply(d) {
-    var idx = frameIndex();
-    var s1 = document.getElementById('pv-site-css');
-    if (s1) s1.textContent = d.siteCss || '';
-    var s2 = document.getElementById('pv-editor-css');
-    if (s2) s2.textContent = d.css || '';
-    var root = document.getElementById('pv-root');
-    if (root) root.innerHTML = d.html || '';
-    document.querySelectorAll('.grid').forEach(function (g) { g.style.display = 'none'; });
-    if (window.protoRuntime) {
-      window.protoRuntime.goTo(idx, { transition: 'instant', duration: 0, easing: 'linear', delay: 0, custom: '' });
-    }
-  }
-
-  try {
-    var ch = new BroadcastChannel('gjs-proto-preview');
-    ch.onmessage = function (ev) {
-      if (ev.data && ev.data.type === 'update') apply(ev.data);
-    };
-  } catch (e) {}
-})();
-`;
-
-// Susun halaman lengkap (HTML + CSS situs + CSS hasil editor + runtime + penerima update)
-const buildPage = (snap: { html: string; css: string }, siteCss: string): string => {
+// Susun halaman lengkap seperti file hasil export. startIdx: frame yang ditampilkan saat dibuka.
+const buildPage = (snap: { html: string; css: string }, siteCss: string, startIdx: number): string => {
   const base = new URL('./', window.location.href).href;
+  const startScript =
+    '<script>(function(){var i=' + Number(startIdx || 0) + ';if(!i)return;' +
+    'var b=document.querySelector(".navi[data-go=\\"" + i + "\\"]");' +
+    'if(!b)return;document.body.classList.add("noanim");b.click();' +
+    'setTimeout(function(){document.body.classList.remove("noanim");},50);})();</script>';
   return (
     '<!doctype html><html lang="id"><head>' +
     '<meta charset="utf-8">' +
@@ -57,23 +32,18 @@ const buildPage = (snap: { html: string; css: string }, siteCss: string): string
     '</head><body data-page="0">' +
     '<div id="pv-root">' + snap.html + '</div>' +
     '<script>window.__PROTO_PREVIEW__ = true;</script>' +
+    // Navigasi data-go dari runtime dimatikan: navigasi situs ditangani app.js
+    '<script>window.__PROTO_LEGACY_OFF__ = true;</script>' +
+    '<script src="' + appJsUrl() + '"></script>' +
     '<script>' + RUNTIME_JS + '</script>' +
-    '<script>' + UPDATER_JS + '</script>' +
+    startScript +
     '</body></html>'
   );
 };
 
-let previewWin: Window | null = null;
-let opened = false;
-let channel: BroadcastChannel | null = null;
+let previewWins: Window[] = [];
 let siteCss = '';
 let timer: number | undefined;
-
-const getChannel = (): BroadcastChannel | null => {
-  if (!channel && typeof BroadcastChannel !== 'undefined') channel = new BroadcastChannel(CHANNEL);
-  return channel;
-};
-
 
 const snapshot = (editor: any) => ({
   html: String(editor.getHtml()).replace(/<script[\s\S]*?<\/script>/gi, ''),
@@ -89,40 +59,52 @@ const loadSiteCss = async () => {
   siteCss = (await res.text()).replace(/url\((['"]?)(?!https?:|data:|\/)/g, 'url($1' + base);
 };
 
-// Kirim kondisi editor terbaru ke tab Preview yang sedang terbuka
-const sendUpdate = (editor: any) => {
-  if (!opened) return;
-  const ch = getChannel();
-  if (!ch) return;
+// Frame yang sedang aktif di halaman preview (agar tetap sama setelah halaman ditulis ulang)
+const activeIndexIn = (w: Window): number => {
+  const slides = Array.from(w.document.querySelectorAll('.track > .slide'));
+  const i = slides.findIndex((s) => s.classList.contains('active'));
+  return i < 0 ? 0 : i;
+};
+
+// Tulis ulang semua tab Preview yang masih terbuka dengan kondisi editor terbaru
+const refreshAll = (editor: any) => {
+  previewWins = previewWins.filter((w) => !w.closed);
+  if (!previewWins.length) return;
   const snap = snapshot(editor);
-  ch.postMessage({ type: 'update', html: snap.html, css: snap.css, siteCss });
+  previewWins.forEach((w) => {
+    try {
+      const idx = activeIndexIn(w);
+      w.document.open();
+      w.document.write(buildPage(snap, siteCss, idx));
+      w.document.close();
+    } catch (e) {
+      // tab yang tidak bisa ditulis diabaikan; tab lain tetap diperbarui
+    }
+  });
 };
 
-// Gabungkan beberapa perubahan kecil menjadi satu kiriman
+// Gabungkan beberapa perubahan kecil menjadi satu pembaruan
 const scheduleUpdate = (editor: any) => {
-  if (!opened) return;
+  if (!previewWins.length) return;
   if (timer !== undefined) clearTimeout(timer);
-  timer = window.setTimeout(() => sendUpdate(editor), 120);
+  timer = window.setTimeout(() => refreshAll(editor), 150);
 };
 
+// Tombol Preview: setiap klik membuka halaman preview baru (aman jika tab sebelumnya tertutup)
 export const openPreviewTab = async (editor: any) => {
-  // Setiap klik membuka halaman preview baru. Semua halaman preview yang terbuka ikut menerima update.
   // Dibuka langsung dari klik tombol agar tidak diblokir popup blocker
   const w = window.open('about:blank', '_blank');
   if (!w) {
     alert('Popup diblokir. Izinkan popup untuk localhost:8080 lalu klik Preview lagi.');
     return;
   }
-  previewWin = w;
-  opened = true;
-
+  previewWins.push(w);
   w.document.write('<p style="font-family:sans-serif;padding:20px">Menyiapkan preview...</p>');
-
   try {
     await loadSiteCss();
-    const page = buildPage(snapshot(editor), siteCss);
+    const snap = snapshot(editor);
     w.document.open();
-    w.document.write(page);
+    w.document.write(buildPage(snap, siteCss, 0));
     w.document.close();
   } catch (err: any) {
     w.document.open();
@@ -131,7 +113,6 @@ export const openPreviewTab = async (editor: any) => {
   }
 };
 
-// Tombol Preview membuka tab browser. Perubahan di editor langsung dikirim ke tab itu.
 export default (editor: Editor) => {
   editor.Commands.add('open-preview-tab', {
     run(ed: any) {

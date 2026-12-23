@@ -343,6 +343,45 @@ export default (editor: Editor) => {
     return el;
   };
 
+  // Tampilan kanvas: hanya satu frame yang tampil. Pindah frame = pindah posisi "active"
+  // (data-page di body kanvas, kelas active pada slide, dan posisi track).
+  // Hanya di editor: CSS dan kelas di kanvas bersifat sementara, tidak masuk ke model atau ekspor.
+  const VIEW_ID = 'pv-editor-view';
+  let viewIdx = 0;
+  const setView = (ed: any, idx: number) => {
+    const cdoc = ed.Canvas.getDocument();
+    const frames = getFrames();
+    if (!cdoc || !frames.length) return;
+    const i = Math.max(0, Math.min(frames.length - 1, idx));
+    viewIdx = i;
+
+    let st = cdoc.getElementById(VIEW_ID) as HTMLStyleElement | null;
+    if (!st) {
+      st = cdoc.createElement('style') as HTMLStyleElement;
+      st.id = VIEW_ID;
+      cdoc.head.appendChild(st);
+    }
+    const n = frames.length;
+    (st as HTMLStyleElement).textContent =
+      '.track{transform:translateX(-' + ((i * 100) / n).toFixed(4) + '%)!important;transition:none!important}';
+
+    const page = frames[i].getAttributes()['data-proto-page'] || String(i);
+    cdoc.body.setAttribute('data-page', String(page));
+    cdoc.querySelectorAll('.track > .slide').forEach((s: any, k: number) => s.classList.toggle('active', k === i));
+  };
+
+  // Indeks frame yang memuat komponen (atau -1 jika bukan bagian frame)
+  const frameIndexOf = (cmp: any): number => {
+    const frames = getFrames();
+    let c = cmp;
+    while (c) {
+      const k = frames.indexOf(c);
+      if (k >= 0) return k;
+      c = c.parent ? c.parent() : null;
+    }
+    return -1;
+  };
+
   const render = () => {
     if (!el) return;
     ensureTagged();
@@ -389,11 +428,18 @@ export default (editor: Editor) => {
   editor.on('component:add', refresh);
   editor.on('component:remove', refresh);
 
+  // Memilih frame (dari daftar atau kanvas) atau komponen di dalam frame: kanvas pindah ke frame itu
+  editor.on('component:selected', (cmp: any) => {
+    const i = frameIndexOf(cmp);
+    if (i >= 0) setView(editor, i);
+  });
+
   Commands.add(cmdPrototype, {
     run(ed: Editor) {
       active = true;
       const views = ed.Panels.getPanel('views-container');
       views?.set('appendContent', getEl()).trigger('change:appendContent');
+      setView(ed, viewIdx);
       render();
     },
     stop(ed: Editor) {

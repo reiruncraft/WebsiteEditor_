@@ -7,6 +7,7 @@
 // - Melayani aset project di /project-files/<nama>/<path>
 const path = require('path');
 const fs = require('fs');
+const { execFile } = require('child_process');
 
 const ROOT = path.resolve(__dirname);
 const PROJECTS_DIR = path.join(ROOT, 'My Project');
@@ -88,6 +89,169 @@ const writeAtomic = (file, content) => {
   fs.renameSync(tmp, file);
 };
 
+// ===== Open Folder: pilih folder website, deteksi HTML/CSS/JS/assets, lalu impor ke project =====
+const ATTR_RE = /(\b(?:src|href)\s*=\s*)(["'])([^"']*)\2/gi;
+const CSS_URL_RE = /url\(\s*(['"]?)([^'")\s]+)\1\s*\)/gi;
+const STYLE_RE = /<style\b[^>]*>([\s\S]*?)<\/style>/gi;
+
+const isInside = (base, target) => target === base || target.startsWith(base + path.sep);
+
+// Referensi lokal: bukan URL (http:, //, data:, #) dan tidak kosong
+const isLocalRef = (v) => !!v && !/^(?:[a-z][a-z0-9+.-]*:|\/\/|#|data:)/i.test(v.trim());
+
+const kindOf = (file) => {
+  const e = path.extname(file).toLowerCase();
+  if (e === '.css') return 'css';
+  if (e === '.js') return 'js';
+  if (e === '.html' || e === '.htm') return 'html';
+  return 'asset';
+};
+
+const uniq = (a) => Array.from(new Set(a));
+
+// Buang BOM (\uFEFF) di awal file teks agar tidak ikut tersalin ke CSS/HTML hasil
+const stripBom = (s) => s.replace(/^\uFEFF/, '');
+
+// Susun rencana impor tanpa menyalin apa pun (dipakai untuk pratinjau dan untuk impor)
+const buildPlan = (srcDir) => {
+  const htmlNames = fs.readdirSync(srcDir, { withFileTypes: true })
+    .filter((d) => d.isFile() && /\.html?$/i.test(d.name))
+    .map((d) => d.name)
+    .sort();
+  if (!htmlNames.length) throw new Error('Tidak ada file .html di folder utama. Pilih folder yang berisi index.html.');
+  const htmlRel = htmlNames.includes('index.html') ? 'index.html' : htmlNames[0];
+
+  const copies = [];        // { from, to } -> disalin ke assets/
+  const destByAbs = new Map();
+  const usedNames = new Set(['style.css']); // style.css dipakai untuk hasil gabungan CSS
+  const cssAbs = [];
+  const jsRel = [];
+  const assetRel = [];
+  const missing = [];
+  const inlineCss = [];
+
+  const uniqueName = (base) => {
+    let name = base;
+    let n = 1;
+    while (usedNames.has(name.toLowerCase())) {
+      n += 1;
+      name = path.basename(base, path.extname(base)) + '-' + n + path.extname(base);
+    }
+    usedNames.add(name.toLowerCase());
+    return name;
+  };
+
+  const register = (abs) => {
+    if (destByAbs.has(abs)) return destByAbs.get(abs);
+    const dest = uniqueName(path.basename(abs));
+    destByAbs.set(abs, dest);
+    copies.push({ from: abs, to: dest });
+    return dest;
+  };
+
+  // Path lokal -> path absolut di dalam folder sumber (berbasis folder file yang merujuknya)
+  const resolveFrom = (baseDir, ref) => {
+    const clean = ref.split('?')[0].split('#')[0];
+    const abs = clean.startsWith('/')
+      ? path.resolve(srcDir, clean.replace(/^\/+/, ''))
+      : path.resolve(baseDir, clean);
+    return isInside(srcDir, abs) ? abs : null;
+  };
+
+  const existsFile = (abs) => abs && fs.existsSync(abs) && fs.statSync(abs).isFile();
+
+  // Kembalikan nilai baru untuk atribut, atau null jika dibiarkan
+  const handleRef = (ref, baseDir) => {
+    if (!isLocalRef(ref)) return null;
+    const abs = resolveFrom(baseDir, ref);
+    if (!existsFile(abs)) { missing.push(ref); return null; }
+    const kind = kindOf(abs);
+    if (kind === 'html') return null;
+    if (kind === 'css') {
+      if (!cssAbs.includes(abs)) cssAbs.push(abs);
+      return 'assets/style.css';
+    }
+    if (kind === 'js') jsRel.push(path.relative(srcDir, abs));
+    else assetRel.push(path.relative(srcDir, abs));
+    return 'assets/' + register(abs);
+  };
+
+  // url(...) relatif terhadap baseDir. prefix: "assets/" untuk HTML (root project), "" untuk CSS (di dalam assets/)
+  const rewriteUrls = (text, baseDir, prefix) => text.replace(CSS_URL_RE, (m, q, ref) => {
+    if (!isLocalRef(ref)) return m;
+    const abs = resolveFrom(baseDir, ref);
+    if (!existsFile(abs)) { missing.push(ref); return m; }
+    assetRel.push(path.relative(srcDir, abs));
+    return 'url(' + q + prefix + register(abs) + q + ')';
+  });
+
+  let html = stripBom(fs.readFileSync(path.join(srcDir, htmlRel), 'utf8'));
+  html = html.replace(STYLE_RE, (m, css) => { inlineCss.push(css); return ''; });
+  html = html.replace(ATTR_RE, (m, pre, q, val) => {
+    const nv = handleRef(val, srcDir);
+    return nv === null ? m : pre + q + nv + q;
+  });
+  html = rewriteUrls(html, srcDir, 'assets/');
+
+  // Gabungkan semua CSS (dari <link>, inline <style>) menjadi satu assets/style.css
+  // Inline <style> dari HTML juga relatif terhadap folder sumber, jadi url()-nya ikut diperbaiki
+  const cssParts = inlineCss.map((c, i) => '/* inline style ' + (i + 1) + ' */\n' + rewriteUrls(stripBom(c), srcDir, ''));
+  cssAbs.forEach((abs) => {
+    const body = rewriteUrls(stripBom(fs.readFileSync(abs, 'utf8')), path.dirname(abs), '');
+    cssParts.push('/* ' + path.relative(srcDir, abs) + ' */\n' + body);
+  });
+
+  return {
+    html,
+    css: cssParts.join('\n\n'),
+    copies,
+    summary: {
+      htmlRel,
+      css: cssAbs.map((a) => path.relative(srcDir, a)),
+      js: uniq(jsRel),
+      assets: uniq(assetRel),
+      missing: uniq(missing),
+      inlineStyles: inlineCss.length,
+      suggestedName: path.basename(srcDir),
+    },
+  };
+};
+
+// Dialog pilih folder di Windows (PowerShell). Mengembalikan path atau null jika dibatalkan.
+const pickFolder = () => new Promise((resolve, reject) => {
+  const script = [
+    'Add-Type -AssemblyName System.Windows.Forms',
+    '$owner = New-Object System.Windows.Forms.Form',
+    '$owner.TopMost = $true',
+    '$owner.ShowInTaskbar = $false',
+    '$owner.StartPosition = "CenterScreen"',
+    '$owner.Opacity = 0',
+    '$owner.Show()',
+    '$d = New-Object System.Windows.Forms.FolderBrowserDialog',
+    '$d.Description = "Pilih folder website (HTML, CSS, JS, assets)"',
+    '$d.ShowNewFolderButton = $false',
+    'if ($d.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { Write-Output $d.SelectedPath }',
+    '$owner.Close()',
+  ].join('; ');
+  execFile('powershell.exe', ['-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-Command', script], (err, stdout) => {
+    if (err) return reject(err);
+    const p = String(stdout || '').trim();
+    resolve(p || null);
+  });
+});
+
+// Nama project unik di folder My Project
+const uniqueProjectName = (desired) => {
+  const base = safeName(desired) || 'Project Baru';
+  let name = base;
+  let n = 1;
+  while (fs.existsSync(path.join(PROJECTS_DIR, name))) {
+    n += 1;
+    name = base + ' (' + n + ')';
+  }
+  return name;
+};
+
 module.exports = (opts = {}) => {
   const config = opts.config || {};
   config.devServer = {
@@ -127,6 +291,7 @@ module.exports = (opts = {}) => {
           name,
           html: readIfExists(projectPath(name, TARGET)),
           css: readIfExists(projectPath(name, path.join('assets', 'style.css'))),
+          editorCss: readIfExists(projectPath(name, path.join('assets', 'editor.css'))),
           bodyAttrs: meta.bodyAttrs || {},
         });
       });
@@ -145,13 +310,16 @@ module.exports = (opts = {}) => {
             return sendJson(res, 409, { error: 'Penyimpanan ditolak: konten kosong tidak boleh menimpa file yang sudah berisi.' });
           }
 
-          const cssFile = projectPath(name, path.join('assets', 'style.css'));
-          if (!String(body.css || '').trim() && readIfExists(cssFile).trim()) {
-            return sendJson(res, 409, { error: 'Penyimpanan ditolak: CSS kosong tidak boleh menimpa CSS yang sudah ada.' });
+          // CSS situs asli (assets/style.css) TIDAK pernah ditulis dari editor.
+          // Hasil editor (style yang dibuat/diubah di GrapesJS) disimpan terpisah di assets/editor.css.
+          const editorCss = String(body.editorCss !== undefined ? body.editorCss : (body.css || ''));
+          const editorCssFile = projectPath(name, path.join('assets', 'editor.css'));
+          if (!editorCss.trim() && readIfExists(editorCssFile).trim()) {
+            return sendJson(res, 409, { error: 'Penyimpanan ditolak: CSS editor kosong tidak boleh menimpa yang sudah ada.' });
           }
 
           writeAtomic(projectPath(name, TARGET), String(body.html || ''));
-          writeAtomic(cssFile, String(body.css || ''));
+          writeAtomic(editorCssFile, editorCss);
 
           const metaFile = projectPath(name, 'project.json');
           let meta = {};
@@ -225,6 +393,48 @@ module.exports = (opts = {}) => {
           return sendJson(res, 400, { error: 'Aksi tidak dikenal.' });
         } catch (e) {
           sendJson(res, 500, { error: String(e && e.message ? e.message : e) });
+        }
+      });
+
+      // Open Folder: buka dialog pilih folder, lalu tampilkan hasil deteksi (belum menyalin apa pun)
+      app.post('/api/open-folder/pick', async (req, res) => {
+        try {
+          const folder = await pickFolder();
+          if (!folder) return sendJson(res, 200, { cancelled: true });
+          if (!fs.existsSync(folder) || !fs.statSync(folder).isDirectory()) {
+            return sendJson(res, 400, { error: 'Folder tidak valid: ' + folder });
+          }
+          const plan = buildPlan(folder);
+          sendJson(res, 200, { path: folder, summary: plan.summary });
+        } catch (e) {
+          sendJson(res, 400, { error: String(e && e.message ? e.message : e) });
+        }
+      });
+
+      // Open Folder: impor folder terpilih menjadi project baru di My Project
+      app.post('/api/open-folder/import', async (req, res) => {
+        try {
+          const body = await readBody(req);
+          const src = String(body.path || '');
+          if (!src || !fs.existsSync(src) || !fs.statSync(src).isDirectory()) {
+            return sendJson(res, 400, { error: 'Folder sumber tidak ditemukan.' });
+          }
+          const plan = buildPlan(src);
+          const name = uniqueProjectName(body.name || path.basename(src));
+          const dir = path.join(PROJECTS_DIR, name);
+
+          fs.mkdirSync(path.join(dir, 'assets'), { recursive: true });
+          plan.copies.forEach((c) => {
+            fs.copyFileSync(c.from, path.join(dir, 'assets', c.to));
+          });
+          writeAtomic(path.join(dir, TARGET), plan.html);
+          writeAtomic(path.join(dir, 'assets', 'style.css'), plan.css || '');
+          const meta = { name, created: new Date().toISOString(), importedFrom: 'folder' };
+          writeAtomic(path.join(dir, 'project.json'), JSON.stringify(meta, null, 2));
+
+          sendJson(res, 200, { project: name, summary: plan.summary });
+        } catch (e) {
+          sendJson(res, 400, { error: String(e && e.message ? e.message : e) });
         }
       });
 

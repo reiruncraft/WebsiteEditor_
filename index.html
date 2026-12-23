@@ -190,7 +190,26 @@
 
         const parsed = new DOMParser().parseFromString(fixHtml(data.html || ''), 'text/html');
         editor.setComponents(parsed.body.innerHTML);
-        editor.setStyle(fixCss(data.css || ''));
+        // CSS situs asli langsung ke dokumen kanvas (tidak lewat model GrapesJS, agar tidak rusak)
+        const cdoc = editor.Canvas.getDocument();
+        const oldBase = cdoc.getElementById('pv-base-css');
+        if (oldBase) oldBase.remove();
+        const baseStyle = cdoc.createElement('style');
+        baseStyle.id = 'pv-base-css';
+        baseStyle.textContent = fixCss(data.css || '');
+        cdoc.head.appendChild(baseStyle);
+
+        // Font situs (Outfit & Inter) juga dimuat ke kanvas, seperti di halaman aslinya
+        if (!cdoc.getElementById('pv-site-fonts')) {
+          const fontLink = cdoc.createElement('link');
+          fontLink.id = 'pv-site-fonts';
+          fontLink.rel = 'stylesheet';
+          fontLink.href = 'https://fonts.googleapis.com/css2?family=Outfit:wght@400;500;600&family=Inter:wght@300;400;500&display=swap';
+          cdoc.head.appendChild(fontLink);
+        }
+
+        // Hanya style hasil editor yang dimuat ke model GrapesJS
+        editor.setStyle(fixCss(data.editorCss || ''));
         unlockComponent(editor.getWrapper());
 
         // Atribut body: dari target.html (jika ada) lalu dari project.json (hasil simpan terakhir)
@@ -203,6 +222,16 @@
           if (!bodyAttrs.class) delete bodyAttrs.class;
         }
         editor.getWrapper().addAttributes(bodyAttrs);
+        // Wrapper tidak selalu diteruskan ke <body> kanvas: terapkan langsung ke body kanvas
+        // (aturan body[data-page="0|1|2"] di CSS situs bergantung pada ini)
+        const canvasBody = editor.Canvas.getDocument().body;
+        Object.keys(bodyAttrs).forEach((k) => {
+          if (k === 'class') {
+            bodyAttrs.class.split(/\s+/).filter(Boolean).forEach((c) => canvasBody.classList.add(c));
+          } else {
+            canvasBody.setAttribute(k, bodyAttrs[k]);
+          }
+        });
 
         // Mulai autosave setelah project selesai dimuat
         window.protoAutosave(editor, choice.name);

@@ -174,7 +174,7 @@ export const RUNTIME_JS = `
     var t = root.closest('[data-proto-action]');
     if (t && t.dataset.protoTrigger === 'click') { e.preventDefault(); runAction(t); return; }
     var g = root.closest('[data-go]');
-    if (g && legacyGo(g)) { e.preventDefault(); return; }
+    if (!window.__PROTO_LEGACY_OFF__ && g && legacyGo(g)) { e.preventDefault(); return; }
     var link = root.closest('a');
     if (link && (link.getAttribute('href') || '') === '') e.preventDefault();
   }
@@ -189,9 +189,6 @@ export const RUNTIME_JS = `
   }
 
   function start() {
-    if (window.__PROTO_PREVIEW__) {
-      doc.querySelectorAll('.grid').forEach(function (g) { g.style.display = 'none'; });
-    }
     getFrames();
     doc.addEventListener('click', onClick);
     doc.addEventListener('mouseover', onOver);

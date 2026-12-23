@@ -1,0 +1,221 @@
+/* inline style 1 */
+
+        /* --- RESET & BASIC STYLE --- */
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Poppins', sans-serif; }
+        body { background-color: #fff; color: #333; overflow-x: hidden; }
+
+        /* --- VARIABLES --- */
+        :root {
+            --primary-green: #6db598; 
+            --accent-pink: #e87cb3;   
+            --text-gray: #888;
+        }
+
+        /* --- NAVBAR --- */
+        nav {
+            display: flex;
+            justify-content: space-between; /* Links di kiri, titik tiga di kanan */
+            align-items: center;
+            padding: 20px 50px;
+        }
+
+        /* Tombol Login Dihapus sesuai request */
+
+        .nav-links {
+            list-style: none;
+            display: flex;
+            gap: 30px;
+        }
+
+        .nav-links a {
+            text-decoration: none;
+            color: var(--text-gray);
+            font-weight: 600;
+            text-transform: uppercase;
+            font-size: 14px;
+            transition: color 0.3s;
+            cursor: pointer;
+        }
+
+        .nav-links a:hover, .nav-links a.active {
+            color: var(--accent-pink);
+        }
+
+        /* --- MAIN CONTAINER --- */
+        .container {
+            display: flex;
+            min-height: 80vh;
+            padding: 0 50px;
+            align-items: center;
+        }
+
+        /* --- LEFT SIDE (IMAGE) --- */
+        .left-side {
+            flex: 1;
+            position: relative;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+
+        .bg-box {
+            background-color: var(--primary-green);
+            width: 300px;
+            height: 450px;
+            position: absolute;
+            z-index: -1;
+            left: 50px;
+        }
+
+        .character-img {
+            height: 550px;
+            object-fit: contain;
+            filter: drop-shadow(0 0 10px rgba(255,255,255,0.5));
+        }
+
+        .leaf {
+            position: absolute;
+            width: 20px;
+            height: 20px;
+            background: var(--primary-green);
+            border-radius: 0 50%;
+            opacity: 0.7;
+        }
+        .leaf-1 { top: 20%; left: 0; transform: rotate(45deg); }
+        .leaf-2 { bottom: 20%; right: 20%; transform: rotate(-45deg); }
+
+        /* --- RIGHT SIDE (CONTENT) --- */
+        .right-side { flex: 1; padding-left: 50px; }
+
+        h1.title {
+            font-size: 3rem;
+            font-weight: 900;
+            color: var(--primary-green);
+            text-transform: uppercase;
+            margin-bottom: 30px;
+            letter-spacing: 1px;
+        }
+
+        /* --- PRICELIST CARDS --- */
+        .price-list {
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            max-width: 500px;
+        }
+
+        .price-card {
+            background-color: var(--primary-green);
+            color: white;
+            padding: 15px 40px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            font-size: 1.5rem;
+            font-weight: 700;
+            cursor: pointer;
+            transition: transform 0.3s;
+            transform: skewX(-20deg);
+            margin-left: 20px;
+            box-shadow: 5px 5px 15px rgba(0,0,0,0.1);
+        }
+
+        .price-card:hover { transform: skewX(-20deg) scale(1.05); }
+        .price-card span { transform: skewX(20deg); display: inline-block; }
+        .price-card .label { font-style: italic; }
+
+        .decoration-line {
+            height: 2px;
+            background: linear-gradient(to right, transparent, orange, pink, transparent);
+            margin-bottom: -10px;
+            margin-left: -20px;
+            width: 80%;
+            position: relative;
+            z-index: 1;
+        }
+
+        /* --- CONTACT INFO --- */
+        .contact-info {
+            margin-top: 50px;
+            display: flex;
+            gap: 30px;
+            color: var(--primary-green);
+            font-weight: 600;
+        }
+        .contact-item { display: flex; align-items: center; gap: 10px; }
+        .contact-item i { font-size: 1.5rem; }
+
+        /* --- MODAL / POPUP STYLE (Baru) --- */
+        .modal-overlay {
+            display: none; /* Tersembunyi default */
+            position: fixed;
+            top: 0; left: 0;
+            width: 100%; height: 100%;
+            background-color: rgba(0, 0, 0, 0.6); /* Latar belakang gelap transparan */
+            z-index: 999;
+            justify-content: center;
+            align-items: center;
+            backdrop-filter: blur(5px); /* Efek blur di belakang */
+        }
+
+        .modal-content {
+            background: white;
+            width: 90%;
+            max-width: 500px;
+            padding: 30px;
+            border-radius: 20px;
+            position: relative;
+            text-align: center;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+            border: 4px solid var(--primary-green);
+            animation: popUpAnim 0.4s ease-out;
+        }
+
+        @keyframes popUpAnim {
+            from { transform: scale(0.7); opacity: 0; }
+            to { transform: scale(1); opacity: 1; }
+        }
+
+        .close-btn {
+            position: absolute;
+            top: 15px;
+            right: 20px;
+            font-size: 25px;
+            color: var(--text-gray);
+            cursor: pointer;
+            transition: color 0.3s;
+        }
+        .close-btn:hover { color: var(--accent-pink); }
+
+        .modal-img {
+            width: 120px;
+            height: 120px;
+            border-radius: 50%;
+            object-fit: cover;
+            margin-bottom: 15px;
+            border: 3px solid var(--accent-pink);
+        }
+
+        .modal-title {
+            color: var(--primary-green);
+            font-size: 1.5rem;
+            margin-bottom: 10px;
+        }
+
+        .modal-text {
+            color: #666;
+            font-size: 0.9rem;
+            line-height: 1.6;
+        }
+
+        /* --- RESPONSIVE --- */
+        @media (max-width: 768px) {
+            .container { flex-direction: column; padding: 20px; }
+            .left-side { margin-bottom: 30px; }
+            .bg-box { left: 50%; transform: translateX(-50%); }
+            .right-side { padding-left: 0; width: 100%; text-align: center; }
+            .price-list { margin: 0 auto; }
+            nav { padding: 20px; }
+            .nav-links { display: none; } /* Tetap hidden di mobile utk kesederhanaan */
+        }
+    
